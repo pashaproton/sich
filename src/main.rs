@@ -160,6 +160,14 @@ async fn serve_listener(
     }
 }
 
+async fn open_file(
+    path: &std::path::Path,
+) -> std::io::Result<(tokio::fs::File, std::fs::Metadata)> {
+    let file = tokio::fs::File::open(path).await?;
+    let meta = file.metadata().await?;
+    Ok((file, meta))
+}
+
 pub async fn serve_static<S>(
     socket: &mut S,
     request: &Request,
@@ -170,13 +178,13 @@ where
     S: AsyncWrite + Unpin,
 {
     if request.method != "GET" && request.method != "HEAD" {
-        write_error_status(socket, Status::MethodNotAllowed).await?; // with Allow: GET, HEAD
+        write_error_status(socket, Status::MethodNotAllowed).await?; // TODO(#3): add Allow header
         return Ok(());
     }
 
     let path = request.path.split('?').next().unwrap_or("");
 
-    let mut file_path = match resolve_path(site, path) {
+    let file_path = match resolve_path(site, path) {
         Ok(p) => p,
         Err(e) => {
             let status = error_reply(&e);
@@ -190,32 +198,29 @@ where
         }
     };
 
-    let mut meta = match tokio::fs::metadata(&file_path).await {
-        Ok(m) => m,
+    let (file, meta, served_path) = match open_file(&file_path).await {
+        Ok((_, meta)) if meta.is_dir() => {
+            let index = file_path.join("index.html");
+            match open_file(&index).await {
+                Ok((_, m)) if m.is_dir() => {
+                    write_error_status(socket, Status::NotFound).await?;
+                    return Err(ServeError::Path(PathError::NotFound));
+                }
+                Ok((f, m)) => (f, m, index),
+                Err(e) => {
+                    write_error_status(socket, Status::NotFound).await?;
+                    return Err(ServeError::Io(e));
+                }
+            }
+        }
+        Ok(pair) => (pair.0, pair.1, file_path),
         Err(e) => {
             write_error_status(socket, Status::NotFound).await?;
             return Err(ServeError::Io(e));
         }
     };
 
-    if meta.is_dir() {
-        file_path = file_path.join("index.html");
-        meta = match tokio::fs::metadata(&file_path).await {
-            Ok(m) => m,
-            Err(e) => {
-                write_error_status(socket, Status::NotFound).await?;
-                return Err(ServeError::Io(e));
-            }
-        };
-        if meta.is_dir() {
-            write_error_status(socket, Status::NotFound).await?;
-            return Err(ServeError::Path(PathError::NotFound));
-        }
-    }
-
-    let mut file = tokio::fs::File::open(&file_path).await?;
-    let meta = file.metadata().await?;
-    let ctype = content_type(&file_path);
+    let ctype = content_type(&served_path);
     socket
         .write_all(head(Status::Ok, ctype, meta.len()).as_bytes())
         .await?;
@@ -224,10 +229,11 @@ where
         return Ok(());
     }
 
+    let mut limited = file.take(meta.len());
     let mut buf = vec![0u8; 16 * 1024];
     let idle = Duration::from_secs(limits.idle_timeout_secs);
     loop {
-        let n = timeout(idle, file.read(&mut buf)).await??;
+        let n = timeout(idle, limited.read(&mut buf)).await??;
         if n == 0 {
             break Ok(());
         }
