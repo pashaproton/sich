@@ -213,6 +213,8 @@ where
         }
     }
 
+    let mut file = tokio::fs::File::open(&file_path).await?;
+    let meta = file.metadata().await?;
     let ctype = content_type(&file_path);
     socket
         .write_all(head(Status::Ok, ctype, meta.len()).as_bytes())
@@ -222,7 +224,6 @@ where
         return Ok(());
     }
 
-    let mut file = tokio::fs::File::open(&file_path).await?;
     let mut buf = vec![0u8; 16 * 1024];
     let idle = Duration::from_secs(limits.idle_timeout_secs);
     loop {
