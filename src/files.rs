@@ -41,7 +41,11 @@ pub fn error_reply(err: &PathError) -> Status {
 /// Build the response head. Body length is always explicit.
 #[must_use]
 pub fn head(status: Status, ctype: &str, len: u64) -> String {
-    format!("HTTP/1.1 {}\r\nContent-Type: {ctype}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n", status.default_body())
+    if status == Status::MethodNotAllowed {
+        format!("HTTP/1.1 {}\r\nAllow: GET, HEAD\r\nContent-Type: {ctype}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n", status.default_body())
+    } else {
+        format!("HTTP/1.1 {}\r\nContent-Type: {ctype}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n", status.default_body())
+    }
 }
 
 pub async fn write_error_status<S>(socket: &mut S, status: Status) -> Result<(), ServeError>

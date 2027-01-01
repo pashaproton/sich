@@ -415,6 +415,7 @@ fn unsupported_method_is_405_with_allow() {
         "POST /index.html HTTP/1.1\r\nHost: {HOST}\r\nContent-Length: 0\r\n\r\n"
     ));
     assert_eq!(r.status, "HTTP/1.1 405 Method Not Allowed");
+    assert_eq!(r.header("allow"), Some("GET, HEAD"));
     assert_eq!(r.header("content-length"), Some("22"));
     assert_eq!(r.body.as_slice(), b"405 Method Not Allowed");
 }
