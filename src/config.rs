@@ -229,7 +229,7 @@ mod tests {
             [[listeners.sites]]
             hostname = "example.com"
             root = "/var/www/example.com"
-            upstream = localhost:3000"
+            upstream = "localhost:3000"
         "#;
         assert!(load_config(src).is_err());
     }
