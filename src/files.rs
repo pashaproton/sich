@@ -49,7 +49,7 @@ where
     S: AsyncWrite + Unpin,
 {
     let h = head(status, "text/plain", status.default_body().len() as u64);
-    let b = Status::NotFound.default_body();
+    let b = status.default_body();
     socket.write_all(format!("{}{}", h, b).as_bytes()).await?;
     Ok(())
 }
